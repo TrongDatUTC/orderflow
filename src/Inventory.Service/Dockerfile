@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY Directory.Build.props global.json ./
 COPY src/Contracts src/Contracts
+COPY src/Messaging src/Messaging
 COPY src/Inventory.Service src/Inventory.Service
 RUN dotnet publish src/Inventory.Service -c Release -o /app
 

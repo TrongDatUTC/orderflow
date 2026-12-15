@@ -18,23 +18,41 @@ A small but realistic two-service system that combines the patterns from my othe
 flowchart LR
     Client -->|POST /orders| Orders[Orders.Api]
     Orders -->|"gRPC CheckStock (sync)"| Inventory[Inventory.Service]
-    Orders -->|"OrderCreated (async)"| Kafka[(Kafka: orders.created)]
-    Kafka -->|consumer group 'inventory'| Inventory
+    Orders -->|"order + outbox row, one transaction"| PG[(PostgreSQL)]
+    PG -.->|outbox relay| K1[(Kafka: orders.created)]
+    K1 --> Inventory
+    Inventory -->|"Reserved / Rejected"| K2[(Kafka: inventory.results)]
+    K2 --> Orders
+    K1 -.->|retries exhausted or poison| DLQ[(orders.created.dlq)]
     Client -->|GET /orders| Orders
 ```
 
-**Why both gRPC and Kafka?** The stock check must answer *now* so the caller gets an immediate 409 when stock is short, so it is a synchronous gRPC call with a 3 s deadline. Reserving stock does not need to block the caller, so it is an event, which also decouples the two services at runtime.
+An order starts as `Pending`, then becomes `Confirmed` when Inventory reserves the stock or `Rejected` (compensation) when it cannot.
+
+**Why both gRPC and Kafka?** The stock check must answer *now*, so the caller gets an immediate 409 when stock is short: a synchronous gRPC call with a 3 s deadline. Reserving stock does not need to block the caller, so it is an event, which also decouples the two services at runtime.
+
+### Reliability patterns
+
+| Pattern | Where | What it prevents |
+|---|---|---|
+| **Transactional outbox** | `CreateOrderHandler`, `OutboxDispatcher` | Order saved but event lost (or the reverse) when Kafka is down or the process crashes |
+| **Idempotent consumers** | `StockStore`, `ApplyInventoryResultHandler` | Double reservation when a message is delivered twice |
+| **Retry with exponential backoff** | `MessageProcessor` | Transient errors becoming data loss |
+| **Dead-letter topic** | `MessageProcessor` | One bad message blocking a partition forever |
+| **Commit offset after processing** | `KafkaConsumerRunner` | Message loss on consumer crash |
+| **Saga with compensation** | `InventoryResult` -> `ApplyInventoryResultHandler` | Two orders both taking the last item |
+| **Deadline + 503** | `GrpcInventoryClient` | Threads hanging on a dead dependency |
+
+Full scenario table, with the test that proves each one: **[docs/FAILURE_MODES.md](docs/FAILURE_MODES.md)**.
 
 ### Design decisions
 
 | Decision | Reason |
 |---|---|
-| Commands and queries split (`CreateOrderHandler` / `OrderQueries`) | The write side has side effects (gRPC, Kafka); the read side has none |
-| Handler depends on three small interfaces (`IInventoryClient`, `IOrderEventPublisher`, `IOrderStore`) | Business logic is unit-testable without Kafka or gRPC |
+| Commands and queries split (`CreateOrderHandler` / `OrderQueries`) | The write side has side effects; the read side has none |
+| Reliability code in its own `Messaging` library | Retry, DLQ and the consumer loop are reusable and tested without Kafka |
 | Producer uses `Acks.All` + idempotence, key = order id | No duplicates from retries; per-order ordering inside a partition |
-| Consumer commits offsets **after** processing | At-least-once delivery |
-| `StockStore.Reserve` is idempotent per order id | Makes at-least-once safe: a redelivered event is ignored |
-| Shared `Contracts` project holds the `.proto` and event type | One source of truth for both services |
+| Shared `Contracts` project holds the `.proto` and event types | One source of truth for both services |
 
 ## Run
 
@@ -47,7 +65,7 @@ docker compose up --build
 Then, with the stack up (Swagger UI is at <http://localhost:8080/swagger>):
 
 ```bash
-# accepted: 201, then Inventory logs "reserved"
+# accepted: 201 (status Pending, then Confirmed a moment later)
 curl -X POST http://localhost:8080/orders \
   -H "Content-Type: application/json" \
   -d '{"sku":"KEYBOARD","quantity":2}'
@@ -57,7 +75,7 @@ curl -i -X POST http://localhost:8080/orders \
   -H "Content-Type: application/json" \
   -d '{"sku":"MONITOR","quantity":50}'
 
-curl http://localhost:8080/orders
+curl http://localhost:8080/orders      # statuses: Pending -> Confirmed / Rejected
 docker compose logs inventory
 ```
 
@@ -69,7 +87,7 @@ Seed stock: `KEYBOARD` 50, `MOUSE` 100, `MONITOR` 10.
 dotnet test tests/Orders.Tests
 ```
 
-Covers the order command (accept, reject on low stock, input validation: nothing is published on failure) and the stock store (decrement, idempotency, never negative).
+26 tests run against a real relational database (SQLite in memory) and fake brokers. They cover the outbox (atomic write, ordered publish, broker outage and recovery), retry/backoff and dead-lettering, the saga and compensation, and idempotent stock reservation.
 
 CI runs the tests and builds both Docker images on every push. The full docker-compose stack is not exercised end to end in CI yet.
 
@@ -85,9 +103,11 @@ tests/Orders.Tests/   unit tests
 
 ## Known limitations and roadmap
 
-- The stock check does **not** reserve stock, so two concurrent orders can both pass the check. A proper fix is a reservation step or a saga with compensation (`OrderRejected`).
-- Orders and stock are in memory; they are lost on restart. Next: PostgreSQL via EF Core.
-- No outbox: if Kafka publishing fails after the order is stored, they diverge. Next: transactional outbox.
+See [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md#not-covered-be-aware) for the full list. Main points:
+
+- Inventory state is in memory (lost on restart).
+- Run a single Orders instance until the outbox relay uses `SKIP LOCKED`.
+- [ ] CLI to inspect and replay dead-lettered messages
 - [ ] End-to-end test with Testcontainers
 - [ ] OpenTelemetry tracing across the gRPC and Kafka hops
 

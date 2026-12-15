@@ -18,6 +18,17 @@ services:
       timeout: 10s
       retries: 20
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orders
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orders"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
   inventory:
     build:
       context: .
@@ -36,10 +47,13 @@ services:
     environment:
       Kafka__BootstrapServers: kafka:9092
       Inventory__Url: http://inventory:8080
+      ConnectionStrings__Orders: Host=postgres;Database=orders;Username=postgres;Password=postgres
     ports:
       - "8080:8080"
     depends_on:
       kafka:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       inventory:
         condition: service_started
