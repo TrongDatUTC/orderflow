@@ -97,9 +97,23 @@ CI runs the tests and builds both Docker images on every push. The full docker-c
 src/
   Contracts/          inventory.proto, OrderCreated event
   Orders.Api/         commands, queries, gRPC client, Kafka publisher
+  Messaging/          retry, dead-letter, consumer loop, Kafka defaults
   Inventory.Service/  gRPC service, Kafka consumer, stock store
+  Dlq.Cli/            orderflow-dlq tool (list / show / replay)
 tests/Orders.Tests/   unit tests
 ```
+
+## Tool: `orderflow-dlq`
+
+A `dotnet tool` to **list, inspect and replay** dead-letter topics. Replay is a **dry run** unless you pass `--execute`.
+
+```bash
+dotnet run --project src/Dlq.Cli -- list   orders.created.dlq
+dotnet run --project src/Dlq.Cli -- replay orders.created.dlq --all                 # prints what would be sent
+dotnet run --project src/Dlq.Cli -- replay orders.created.dlq --all --execute
+```
+
+Details, safety notes and limits: [src/Dlq.Cli/README.md](src/Dlq.Cli/README.md). Tagging a release (`v0.1.0`) packs it and attaches it to a GitHub Release.
 
 ## Known limitations and roadmap
 
@@ -107,7 +121,7 @@ See [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md#not-covered-be-aware) for the 
 
 - Inventory state is in memory (lost on restart).
 - Run a single Orders instance until the outbox relay uses `SKIP LOCKED`.
-- [ ] CLI to inspect and replay dead-lettered messages
+- [x] CLI to inspect and replay dead-lettered messages (see below)
 - [ ] End-to-end test with Testcontainers
 - [ ] OpenTelemetry tracing across the gRPC and Kafka hops
 

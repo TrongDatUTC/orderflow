@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>orderflow-dlq</AssemblyName>
+    <RootNamespace>OrderFlow.Dlq</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>orderflow-dlq</ToolCommandName>
+    <PackageId>OrderFlow.Dlq</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>TrongDat</Authors>
+    <Description>Inspect and replay Kafka dead-letter topics. Replay is a dry run unless --execute is given.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/TrongDatUTC/orderflow</RepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Messaging\Messaging.csproj" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

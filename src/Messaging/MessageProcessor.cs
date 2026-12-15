@@ -72,11 +72,11 @@ public sealed class MessageProcessor(
 
         var headers = new Dictionary<string, string>
         {
-            ["dlq-error"] = $"{last.GetType().Name}: {last.Message}",
-            ["dlq-attempts"] = attempt.ToString(),
-            ["dlq-source-topic"] = message.Topic,
-            ["dlq-source-partition"] = message.Partition.ToString(),
-            ["dlq-source-offset"] = message.Offset.ToString(),
+            [DeadLetterHeaders.Error] = $"{last.GetType().Name}: {last.Message}",
+            [DeadLetterHeaders.Attempts] = attempt.ToString(),
+            [DeadLetterHeaders.SourceTopic] = message.Topic,
+            [DeadLetterHeaders.SourcePartition] = message.Partition.ToString(),
+            [DeadLetterHeaders.SourceOffset] = message.Offset.ToString(),
         };
         await deadLetters.PublishAsync(DeadLetter.TopicFor(message.Topic), message.Key, message.Value, headers, ct);
         return ProcessOutcome.DeadLettered;

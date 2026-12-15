@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Orders.Api\Orders.Api.csproj" />
     <ProjectReference Include="..\..\src\Inventory.Service\Inventory.Service.csproj" />
+    <ProjectReference Include="..\..\src\Dlq.Cli\Dlq.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -50,7 +50,7 @@ sequenceDiagram
 - **Running real Kafka failover.** Compose runs one broker with replication factor 1, so broker failover is not exercised. The producer is configured for it (`acks=all`, idempotence), but that is relying on Kafka, not on a test here.
 - **Several Orders instances.** The outbox relay selects unpublished rows without locking, so two instances would both publish (safe for consumers because of idempotency, but wasteful). For scale-out use `SELECT ... FOR UPDATE SKIP LOCKED`.
 - **Inventory state is in memory.** A restart forgets stock and processed order ids. Redelivered events after a restart would be treated as new. Persist it before relying on this.
-- **No replay tool yet.** Dead-lettered messages must be inspected and re-published by hand.
+- **Replay is manual.** Use [`orderflow-dlq`](../src/Dlq.Cli/README.md) to inspect and replay dead-lettered messages (dry run by default). Fix the cause first, and remember Kafka cannot delete the dead-letter record, so replaying twice publishes twice.
 - **`EnsureCreated` instead of migrations**, to keep the demo short.
 - The full `docker compose` stack is built in CI but not run end to end there.
 
@@ -77,6 +77,10 @@ curl -i -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"
 # 4. Poison message: inspect the dead-letter topic
 echo 'not json' | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:9092 --topic orders.created
 docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic orders.created.dlq --from-beginning --property print.headers=true
+
+# 5. Inspect and replay with the CLI (needs the broker reachable from the host, see src/Dlq.Cli/README.md)
+dotnet run --project src/Dlq.Cli -- list orders.created.dlq --bootstrap localhost:9092
+dotnet run --project src/Dlq.Cli -- replay orders.created.dlq --all            # dry run
 ```
 
 > These commands have not been run end to end by the author yet; the behaviour above is what the unit tests assert.
