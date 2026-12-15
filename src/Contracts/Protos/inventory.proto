@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+option csharp_namespace = "OrderFlow.Contracts.Inventory";
+
+package inventory;
+
+// Synchronous stock lookup used by Orders before accepting an order.
+service InventoryService {
+  rpc CheckStock (CheckStockRequest) returns (CheckStockReply);
+}
+
+message CheckStockRequest {
+  string sku = 1;
+  int32 quantity = 2;
+}
+
+message CheckStockReply {
+  bool available = 1;
+  int32 on_hand = 2;
+}
